@@ -2,14 +2,15 @@
 
 **Xiaomi Mi Max 2 (oxygen) — LineageOS 24.0（Android 17，内核 5.4.302-qgki）内置 KernelSU-Next + DroidSpaces 一键构建仓库**
 
-在 Linux x86_64 或 WSL2（x86_64）里执行 `bash build.sh`，脚本会自动准备依赖、下载固定版本的源码和工具链、给内核打上 KernelSU-Next 与 DroidSpaces 所需的补丁，最终输出可直接 `fastboot flash boot` 的镜像。
+在 Linux x86_64 或 WSL2（x86_64）里执行 `bash build.sh`，脚本会自动准备依赖、下载固定版本的源码和工具链、给内核打上 KernelSU-Next、DroidSpaces 与 msm_vidc 修复补丁，最终输出可直接 `fastboot flash boot` 的镜像。
 
 - **KernelSU-Next**：v3.4.2 legacy（UAPI 7），内置驱动 + manual hook
 - **DroidSpaces**：内核内置 GKI 5.4 配置 + 官方 kABI padding 补丁，**无需也不应安装外置 DroidSpaces LKM**
+- **msm_vidc 修复**：修复 5.4 内核 `msm_vidc_3x` 并发打开 `/dev/video*` 时的 debugfs Oops/panic，并为硬件编解码节点补上 `device_caps`
 
 仓库里的 `.cache/`、`build/`、`dist/` 都是构建产物，不提交到 Git。
 
-![DroidSpaces 在新内核上正常工作](docs/droidspaces-working.png)
+![DroidSpaces 容器在新内核上正常运行](docs/droidspaces-container-running.png)
 
 ## 已验证结果
 
@@ -25,6 +26,7 @@
 | Hook 模式 | `Manual`（内置驱动，非 LKM） |
 | 管理器 | `KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk`（dev CI 构建，UAPI 7） |
 | DroidSpaces | 官方 App `v7.6.0`；`droidspaces check` → `[✓] All required features found!` |
+| 容器启动 | 官方 App 点击启动 `debian13`（GPU + X11 + VirGL + PulseAudio）成功；容器内 `uname -a` 正常；并发打开 `/dev/video*` 不再 panic |
 | 编译器 | AOSP clang `22.0.2` / `r596125` |
 | 原 ROM boot 镜像 | `base/boot_original_20261223.img`，SHA-256 `1cb938727546ab1914bc4aef5fc6a6247dd474e9b606b9cdcab9e67b2a02751a` |
 | 构建输出 | `dist/boot_ksunext_droidspaces_oxygen.img` |
@@ -68,6 +70,8 @@ Summary:
 ```
 
 KernelSU-Next 管理器首页显示 **工作中 · BUILT-IN (GKI1)**、**Hook 模式 Manual**、管理器版本 `v3.4.2-422-g5f62366c (33777-7)`，无版本过低警告。完整记录见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+
+容器启动成功、运行信息与容器终端截图：[droidspaces-start-success.png](docs/droidspaces-start-success.png)、[droidspaces-container-running.png](docs/droidspaces-container-running.png)、[droidspaces-terminal.png](docs/droidspaces-terminal.png)。
 
 ## 一键构建
 
@@ -124,10 +128,13 @@ SKIP_DEPS=1 ./build.sh   # 不自动 apt-get 安装依赖
 4. 应用 `patches/droidspaces/` 中的两枚官方 GKI kABI 补丁：
    - `001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch`：把 `task_struct` 中的 `sysvsem` / `sysvshm` 放入 `ANDROID_KABI_USE(6/7/8)`
    - `002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch`：把 `user_struct.mq_bytes` 放入 `ANDROID_KABI_USE(1)`（已针对本 5.4.302 内核树的 2 个 reserve 布局适配）
-5. 使用 `config/oxygen_ksu_droidspaces.config` 作为 `.config`：在原机 `config.gz` 的基础上加入 KernelSU 配置，并启用 DroidSpaces 所需选项（`SYSVIPC`、`POSIX_MQUEUE`、`IPC_NS`、`PID_NS`、`USER_NS`、`DEVTMPFS`、`MACVLAN`、`IP6_NF_NAT`、`IP6_NF_TARGET_MASQUERADE`、`NETFILTER_XT_MATCH_RECENT`、`IP_SET_HASH_IP/NET`、`NETFILTER_XT_SET` 等）。
-6. 先执行 `make security/selinux/` 生成 `flask.h`/`av_permissions.h`，再执行 `make drivers/kernelsu/` 触发 KernelSU Kbuild 对 `fs/namespace.c`、`fs/internal.h`、`include/linux/seccomp.h`、SELinux hooks/头文件的自动 backport，并编译 KSU 驱动；随后一次性编译 `Image.gz-dtb`。
-7. 校验 `System.map` 中存在 `kernelsu_init`、`ksu_handle_sys_reboot`、`ksu_handle_newfstat_ret`，内核字符串包含 `welcome to KernelSU version 33355`，并校验 DroidSpaces 必需配置项全部为 `=y`。
-8. 用纯 Python 的 `scripts/repack_boot.py` 把新内核放进 `base/boot_original_20261223.img`：只替换 kernel 区，保留原 ramdisk、cmdline、加载地址、OS 版本/补丁级别、页大小等 boot header 字段，并按 AOSP `mkbootimg` 算法重算 image id。**不需要 magiskboot/mkbootimg 二进制**。
+5. 应用 `patches/kernel/` 中的两枚 `msm_vidc_3x` 修复补丁（来自上游 PR #2）：
+   - `0001-msm-vidc_3x-Set-device_caps-on-the-video-nodes.patch`：给解码/编码节点设置 `device_caps`，恢复 V4L2 能力查询与硬件编解码；
+   - `0002-msm-vidc_3x-Fix-Oops-when-two-sessions-are-open.patch`：用递增计数器命名 debugfs 实例并检查 `IS_ERR_OR_NULL()`，避免并发打开 `/dev/video*` 时 panic。
+6. 使用 `config/oxygen_ksu_droidspaces.config` 作为 `.config`：在原机 `config.gz` 的基础上加入 KernelSU 配置，并启用 DroidSpaces 所需选项（`SYSVIPC`、`POSIX_MQUEUE`、`IPC_NS`、`PID_NS`、`USER_NS`、`DEVTMPFS`、`MACVLAN`、`IP6_NF_NAT`、`IP6_NF_TARGET_MASQUERADE`、`NETFILTER_XT_MATCH_RECENT`、`IP_SET_HASH_IP/NET`、`NETFILTER_XT_SET` 等）。
+7. 先执行 `make security/selinux/` 生成 `flask.h`/`av_permissions.h`，再执行 `make drivers/kernelsu/` 触发 KernelSU Kbuild 对 `fs/namespace.c`、`fs/internal.h`、`include/linux/seccomp.h`、SELinux hooks/头文件的自动 backport，并编译 KSU 驱动；随后一次性编译 `Image.gz-dtb`。
+8. 校验 `System.map` 中存在 `kernelsu_init`、`ksu_handle_sys_reboot`、`ksu_handle_newfstat_ret`，内核字符串包含 `welcome to KernelSU version 33355`，并校验 DroidSpaces 必需配置项全部为 `=y`。
+9. 用纯 Python 的 `scripts/repack_boot.py` 把新内核放进 `base/boot_original_20261223.img`：只替换 kernel 区，保留原 ramdisk、cmdline、加载地址、OS 版本/补丁级别、页大小等 boot header 字段，并按 AOSP `mkbootimg` 算法重算 image id。**不需要 magiskboot/mkbootimg 二进制**。
 
 ## 刷入设备
 
@@ -223,6 +230,7 @@ Workflow 会清理 runner 上未使用的 SDK 以腾出磁盘，并缓存 `.cach
   - `CONFIG_BRIDGE` 未启用：`droidspaces check` 显示 `Bridge device support` 缺失，官方说明 NAT 会使用无 bridge 的直接 veth 回退，gateway 模式不可用。
   - `Owner-mapped bind mounts` 需要内核 5.12+，5.4 内核本身不具备，属预期缺失。
 - **kABI 补丁**：两枚补丁来自 Droidspaces-OSS 的 GKI 指南（6_7_8 方案），已针对本内核源码重新生成干净上下文并适配 `user_struct` 的 2 个 reserve 布局，见 `patches/droidspaces/README.md`。如果上游更新补丁集或你换用别的内核分支，请先重新检查补丁上下文。
+- **msm_vidc 修复**：`msm_vidc_3x` 的 debugfs 实例目录原先用 `inst_%pK` 命名，对没有 `CAP_SYSLOG` 的进程（如 DroidSpaces 的 `ds-monitor`）会全部变成 `inst_0000000000000000`；第二个并发视频会话创建目录失败返回 `ERR_PTR(-EEXIST)`，驱动只判断 `!dir` 后解引用，导致 `Kernel panic - not syncing: Fatal exception` 并重启。DroidSpaces 在 `--gpu` 模式下启动容器时会探测全部 `/dev/video*`，因此点击启动后约在容器初始化完成时触发。两枚补丁来自 [halibw/android_kernel_xiaomi_oxygen PR #2](https://github.com/halibw/android_kernel_xiaomi_oxygen/pull/2)，见 `patches/kernel/README.md`。
 - **内核模块/vermagic**：本内核只内置 KSU 驱动并生成 `Image.gz-dtb`，不编译外部 `.ko`。加载其他版本编译的第三方 `.ko` 可能因 vermagic/CRC 不匹配失败。
 - **管理器更新**：不要覆盖安装官方稳定版 v3.4.2（33355）管理器，否则会出现 UAPI 5 < 7 警告。请使用 UAPI 7 的 dev 构建。
 - **DroidSpaces App 不包含在仓库中**：它是独立 GPL-3.0 项目，请从官方 Release 获取；仓库只包含 GPL-3.0 内核补丁文本。
@@ -254,6 +262,10 @@ Workflow 会清理 runner 上未使用的 SDK 以腾出磁盘，并缓存 `.cach
 │       ├── 001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch
 │       ├── 002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch
 │       └── README.md
+├── patches/kernel/
+│   ├── 0001-msm-vidc_3x-Set-device_caps-on-the-video-nodes.patch
+│   ├── 0002-msm-vidc_3x-Fix-Oops-when-two-sessions-are-open.patch
+│   └── README.md
 ├── scripts/
 │   ├── download_range.py                 # 并行/回退下载 + SHA256 校验
 │   ├── patch_kernel.py                   # kernel manual hooks + Kconfig/Makefile
@@ -283,5 +295,6 @@ dist/boot_ksunext_droidspaces_oxygen.img      # 最终 boot 镜像
 - 内核源码：[`halibw/android_kernel_xiaomi_oxygen`](https://github.com/halibw/android_kernel_xiaomi_oxygen)（GPL-2.0，构建时从 GitHub 下载）。
 - [KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next)（GPL-3.0）：驱动与 dev 管理器 APK。
 - [DroidSpaces-OSS](https://github.com/ravindu644/Droidspaces-OSS)（GPL-3.0）：内核配置指南与 kABI 补丁来源；DroidSpaces App 不随仓库分发，请从官方 Release 安装。
+- [halibw/android_kernel_xiaomi_oxygen PR #2](https://github.com/halibw/android_kernel_xiaomi_oxygen/pull/2)：msm_vidc_3x `device_caps` 与 debugfs Oops 修复补丁（作者 Rage911）。
 - AOSP clang r596125 预编译工具链来自 Android Open Source Project。
 - 原始 boot 镜像来自 LineageOS `24.0-20261223-UNOFFICIAL-oxygen` ROM 包（用于保留 ramdisk 与 boot header；也可用同版本 `boot.img` 通过 `ALLOW_ANY_BASE=1 BASE_BOOT=...` 替换）。

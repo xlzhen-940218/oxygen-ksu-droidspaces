@@ -21,6 +21,7 @@ GPL-2.0, and the original ROM boot image remains subject to its source/terms.
 | KernelSU-Next kernel driver | `third_party/kernelsu-next/kernel/` (legacy branch @ `aff55cb161b41be6668079b32db9b8609c7640fa`) | GPL-3.0; see `third_party/kernelsu-next/LICENSE` and `third_party/kernelsu-next/README.md`. |
 | KernelSU-Next Manager dev APK | `manager/KernelSU_Next_v3.4.2-422-g5f62366c_33777-release.apk` | GPL-3.0; unmodified official GitHub Actions artifact (Build Manager CI #52216545798, commit `5f62366c8d74fafea80c6911068fdc37b1cc7312`). |
 | DroidSpaces GKI kABI patches | `patches/droidspaces/` | Adapted from [Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS) (`Documentation/resources/kernel-patches/GKI/below-kernel-6.12/`). Droidspaces-OSS is GPL-3.0; the patches remain subject to the upstream project's licensing. See `patches/droidspaces/README.md`. |
+| msm_vidc_3x kernel fix patches | `patches/kernel/` | GPL-2.0. From [halibw/android_kernel_xiaomi_oxygen PR #2](https://github.com/halibw/android_kernel_xiaomi_oxygen/pull/2) by Rage911: commits `64ce1774e674` (device_caps) and `8f783d7aceef` (debugfs Oops). See `patches/kernel/README.md`. |
 | AOSP clang r596125 prebuilt toolchain | Downloaded at build time; cached in `.cache/` | Android Open Source Project / LLVM; see upstream `NOTICE` inside the toolchain. |
 | Original boot image (`base/boot_original_20261223.img`) | `base/` | Extracted from the LineageOS `24.0-20261223-UNOFFICIAL-oxygen` ROM package; used only as the boot header/ramdisk template and for rollback. See the ROM author's source/channel for its terms. |
 
@@ -29,5 +30,6 @@ code and the device's original ramdisk. If you redistribute it, comply with the
 applicable GPL/source-availability requirements (the kernel source is publicly
 available at the pin above; KernelSU-Next source is linked in
 `third_party/kernelsu-next/README.md`; DroidSpaces patches/source are linked in
-`patches/droidspaces/README.md`). The DroidSpaces app itself is not bundled; get
-it from its official releases page.
+`patches/droidspaces/README.md`; msm_vidc fixes are linked in
+`patches/kernel/README.md`). The DroidSpaces app itself is not bundled; get it
+from its official releases page.

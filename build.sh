@@ -246,6 +246,17 @@ for patch_file in "$ROOT/patches/droidspaces/"*.patch; do
     fi
 done
 
+echo "[patch] applying oxygen kernel fix patches (msm_vidc_3x)..."
+for patch_file in "$ROOT/patches/kernel/"*.patch; do
+    [ -f "$patch_file" ] || { echo "ERROR: no kernel fix patches found." >&2; exit 1; }
+    echo "  - $(basename "$patch_file")"
+    if ! patch -p1 --batch -d "$KROOT" < "$patch_file" > "$BUILD_DIR/$(basename "$patch_file").log" 2>&1; then
+        echo "ERROR: failed to apply kernel fix patch: $patch_file" >&2
+        tail -n 60 "$BUILD_DIR/$(basename "$patch_file").log"
+        exit 1
+    fi
+done
+
 cp "$ROOT/config/oxygen_ksu_droidspaces.config" "$OUT_DIR/.config"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1
 MAKE=(
